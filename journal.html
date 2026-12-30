@@ -32,6 +32,13 @@
     .note { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 0; }
     .feedback { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid #ded7ec; }
     .feedback .actions { flex-wrap: wrap; }
+    .feedback .reaction-picker { margin-top: 0; }
+    .reaction-picker > summary { display: inline-flex; align-items: center; min-height: 2.25rem; padding: .15rem .6rem; font-size: .88rem; }
+    .reaction-picker > summary::-webkit-details-marker { display: none; }
+    .reaction-picker > summary.has-reaction { border: 1px solid #ded7ec; border-radius: 2rem; background: #f3effa; }
+    .reaction-picker[open] .actions { margin-top: .35rem; }
+    .reaction-picker .actions button { min-width: 2.5rem; padding: .35rem .55rem; }
+    .reaction-picker .actions .remove-reaction { font-size: .85rem; }
     .reply-thread { display: grid; gap: .5rem; margin: .75rem 0; }
     .reply { padding: .7rem .85rem; background: #f3effa; border-inline-start: .25rem solid #8a71b6; border-radius: .45rem; }
     .reply-author { display: inline-block; padding: .15rem .45rem; border-radius: .3rem; background: #e5dcf4; color: #493478; font-size: .8rem; }
@@ -188,8 +195,24 @@
       panel.className = 'feedback';
       panel.setAttribute('aria-label', 'Feedback from ' + author);
       panel.setAttribute('role', 'group');
+      const currentReaction = feedback.find(item => item.kind === 'reaction')?.value;
+      const picker = document.createElement('details');
+      picker.className = 'reaction-picker';
+      const reactionToggle = document.createElement('summary');
+      reactionToggle.textContent = currentReaction ? currentReaction + ' ' + author : '+ React';
+      reactionToggle.setAttribute('aria-label', currentReaction
+        ? 'Change or remove ' + author + '’s ' + currentReaction + ' reaction'
+        : 'React as ' + author);
+      if (currentReaction) reactionToggle.classList.add('has-reaction');
       const reactions = document.createElement('div');
       reactions.className = 'actions';
+      picker.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && picker.open) {
+          picker.open = false;
+          reactionToggle.focus();
+        }
+      });
+      picker.append(reactionToggle, reactions);
       const reply = document.createElement('form');
       const label = document.createElement('label');
       label.textContent = 'Comment as ' + author;
@@ -224,11 +247,19 @@
         button.type = 'button';
         button.textContent = emoji;
         button.setAttribute('aria-label', 'React as ' + author + ' with ' + emoji);
-        button.setAttribute('aria-pressed', String(feedback.some(item => item.kind === 'reaction' && item.value === emoji)));
+        button.setAttribute('aria-pressed', String(currentReaction === emoji));
         button.addEventListener('click', () => submitFeedback('reaction', emoji));
         reactions.append(button);
       }
-      panel.append(reactions);
+      if (currentReaction) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'remove-reaction';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', () => submitFeedback('reaction', currentReaction));
+        reactions.append(remove);
+      }
+      panel.append(picker);
       const comments = feedback.filter(item => item.kind === 'comment');
       if (comments.length) {
         const thread = document.createElement('div');
