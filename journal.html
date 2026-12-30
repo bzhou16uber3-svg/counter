@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Shared Journal</title>
+  <title>2 Peas, 1 Pod Journal</title>
   <style>
     :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #27233b; background: #f2eff8; }
     * { box-sizing: border-box; }
@@ -30,12 +30,18 @@
     .entry-summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
     time { display: block; margin: .4rem 0; color: #594f6d; }
     .note { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 0; }
+    .feedback { margin-top: .85rem; }
+    .feedback form { margin-top: .5rem; }
+    .feedback p { margin: .45rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .celebration { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+    .celebration span { position: absolute; top: -2rem; animation: confetti 1.25s ease-in forwards; }
+    @keyframes confetti { to { transform: translateY(105vh) rotate(300deg); } }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Shared Journal</h1>
+    <h1>2 Peas, 1 Pod Journal</h1>
     <p id="status" role="status"></p>
     <button id="retry" type="button" hidden>Try again</button>
     <div id="journal" hidden>
@@ -123,7 +129,81 @@
       form.querySelector('input').focus();
     }
 
-    function showEntries(rows) {
+    function celebrate() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const layer = document.createElement('div');
+      layer.className = 'celebration';
+      layer.setAttribute('aria-hidden', 'true');
+      for (let index = 0; index < 24; index += 1) {
+        const piece = document.createElement('span');
+        piece.textContent = ['👻', '✨', '🎉'][index % 3];
+        piece.style.left = (index * 83 % 100) + '%';
+        piece.style.animationDelay = (index % 7) * 75 + 'ms';
+        layer.append(piece);
+      }
+      document.body.append(layer);
+      setTimeout(() => layer.remove(), 1800);
+    }
+
+    function addFeedback(article, entry, feedback) {
+      const author = person === 'BB' ? 'LB' : 'BB';
+      const panel = document.createElement('div');
+      panel.className = 'feedback';
+      const reactions = document.createElement('div');
+      reactions.className = 'actions';
+      const reply = document.createElement('form');
+      const label = document.createElement('label');
+      label.textContent = 'Comment as ' + author;
+      const input = document.createElement('input');
+      input.required = true;
+      input.maxLength = 2000;
+      label.append(input);
+      const send = document.createElement('button');
+      send.type = 'submit';
+      send.textContent = 'Post comment';
+      reply.append(label, send);
+
+      async function submitFeedback(action, value) {
+        if (saving) return;
+        saving = true;
+        const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button, input')];
+        for (const control of controls) control.disabled = true;
+        try {
+          await callJournal({ action, person, id: entry.id, value }, endpoint + '_feedback');
+          await load(action === 'comment' ? 'Comment posted.' : 'Reaction saved.');
+        } catch {
+          status.textContent = 'Could not confirm the update. Reload the journal to check.';
+          retry.hidden = false;
+        } finally {
+          saving = false;
+          for (const control of controls) control.disabled = false;
+        }
+      }
+
+      for (const emoji of ['❤️', '👻', '🎉']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = emoji;
+        button.setAttribute('aria-label', 'React as ' + author + ' with ' + emoji);
+        button.setAttribute('aria-pressed', String(feedback.some(item => item.kind === 'reaction' && item.value === emoji)));
+        button.addEventListener('click', () => submitFeedback('reaction', emoji));
+        reactions.append(button);
+      }
+      panel.append(reactions);
+      for (const item of feedback.filter(item => item.kind === 'comment')) {
+        const comment = document.createElement('p');
+        comment.textContent = author + ': ' + item.value;
+        panel.append(comment);
+      }
+      reply.addEventListener('submit', event => {
+        event.preventDefault();
+        if (input.value.trim()) submitFeedback('comment', input.value.trim());
+      });
+      panel.append(reply);
+      article.append(panel);
+    }
+
+    function showEntries(rows, feedback) {
       entries.replaceChildren();
       if (rows.length === 0) entries.textContent = 'No entries yet.';
       for (const entry of rows) {
@@ -156,6 +236,7 @@
           note.textContent = entry.note;
           article.append(note);
         }
+        addFeedback(article, entry, feedback.filter(item => item.entry_id === entry.id));
         entries.append(article);
       }
     }
@@ -186,9 +267,12 @@
       retry.hidden = true;
       status.textContent = 'Loading entries…';
       try {
-        const rows = await callJournal({ action: 'list', person });
+        const [rows, feedback] = await Promise.all([
+          callJournal({ action: 'list', person }),
+          callJournal({ action: 'list', person }, endpoint + '_feedback'),
+        ]);
         if (version !== listVersion) return;
-        showEntries(rows);
+        showEntries(rows, feedback);
         journal.hidden = false;
         status.textContent = message;
       } catch (error) {
@@ -223,6 +307,7 @@
         status.textContent = 'Choose a valid date and time.';
         return;
       }
+      const deservesCelebration = !editing && data.get('ghost') === 'yes' && Number(data.get('rating')) >= 8;
       saving = true;
       ++listVersion;
       retry.hidden = true;
@@ -235,7 +320,8 @@
           rating: data.get('rating'), note: data.get('note'), entry_at: entryAt.toISOString(),
         });
         resetForm();
-        await load('Entry saved.');
+        if (deservesCelebration) celebrate();
+        await load(deservesCelebration ? 'Entry saved. Time to celebrate! 👻' : 'Entry saved.');
       } catch {
         status.textContent = 'Could not confirm the save. Refresh the journal before trying again.';
         retry.hidden = false;
