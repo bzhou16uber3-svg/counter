@@ -87,8 +87,8 @@
       return local.toISOString().slice(0, 16);
     }
 
-    async function callJournal(request) {
-      const response = await fetch(endpoint, {
+    async function callJournal(request, url = endpoint) {
+      const response = await fetch(url, {
         method: 'POST',
         headers: { apikey: apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ link_token: token, request }),
@@ -136,7 +136,14 @@
         editButton.type = 'button';
         editButton.textContent = 'Edit';
         editButton.addEventListener('click', () => edit(entry));
-        summary.append(title, editButton);
+        const deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.textContent = 'Delete';
+        deleteButton.addEventListener('click', () => deleteEntry(entry));
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        actions.append(editButton, deleteButton);
+        summary.append(title, actions);
         const time = document.createElement('time');
         time.dateTime = entry.entry_at;
         time.textContent = new Date(entry.entry_at).toLocaleString([], {
@@ -150,6 +157,27 @@
           article.append(note);
         }
         entries.append(article);
+      }
+    }
+
+    async function deleteEntry(entry) {
+      if (saving || !window.confirm('Permanently delete this entry from ' + person + '’s journal?')) return;
+      saving = true;
+      ++listVersion;
+      retry.hidden = true;
+      status.textContent = 'Deleting entry…';
+      const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button')];
+      for (const control of controls) control.disabled = true;
+      try {
+        await callJournal({ person, id: entry.id }, endpoint + '_delete');
+        if (editing === entry.id) resetForm();
+        await load('Entry deleted.');
+      } catch {
+        status.textContent = 'Could not confirm deletion. Reload the journal to check whether the entry is still there.';
+        retry.hidden = false;
+      } finally {
+        saving = false;
+        for (const control of controls) control.disabled = false;
       }
     }
 
@@ -168,7 +196,7 @@
         status.textContent = [401, 403].includes(error.status)
           ? 'This journal link is invalid.'
           : message
-            ? 'Entry saved. The journal could not refresh.'
+            ? 'The change was saved, but the journal could not refresh.'
             : 'Could not load entries.';
         retry.hidden = [401, 403].includes(error.status);
       }
