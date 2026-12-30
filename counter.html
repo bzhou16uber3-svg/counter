@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Counter</title>
+  <title>Shared Counter</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -46,6 +46,8 @@
       font-weight: 700;
       cursor: pointer;
     }
+    button:disabled { opacity: 0.55; cursor: default; }
+    #status { min-height: 1.5em; margin-bottom: 0; }
     button:hover { background: #164331; }
     #reset { background: #e9efea; color: #172e26; }
     #reset:hover { background: #d7e3da; }
@@ -54,35 +56,57 @@
 </head>
 <body>
   <main>
-    <h1>Counter</h1>
-    <output id="count" aria-label="Count">0</output>
+    <h1>Shared Counter</h1>
+    <output id="count" aria-label="Count">—</output>
     <div class="controls">
-      <button id="decrement" type="button" aria-label="Subtract one">−1</button>
-      <button id="increment" type="button">+1</button>
-      <button id="reset" type="button">Reset</button>
+      <button id="decrement" type="button" disabled aria-label="Subtract one">−1</button>
+      <button id="increment" type="button" disabled>+1</button>
+      <button id="reset" type="button" disabled>Reset</button>
     </div>
+    <p id="status" role="status">Loading shared count…</p>
+    <button id="retry" type="button" hidden>Reload count</button>
   </main>
   <script>
-    let count = 0;
+    const endpoint = 'https://fskqjywkeqjmchcnxmjb.supabase.co/rest/v1/rpc/shared_counter';
+    const publishableKey = 'sb_publishable_NVTkbSrNBNiMR4Pgo_WmmQ_uTzRkV_b';
     const display = document.querySelector('#count');
-    const decrementButton = document.querySelector('#decrement');
-    const incrementButton = document.querySelector('#increment');
-    const resetButton = document.querySelector('#reset');
+    const status = document.querySelector('#status');
+    const retry = document.querySelector('#retry');
+    const controls = {
+      decrement: document.querySelector('#decrement'),
+      increment: document.querySelector('#increment'),
+      reset: document.querySelector('#reset'),
+    };
 
-    decrementButton.addEventListener('click', () => {
-      count -= 1;
-      display.textContent = String(count);
-    });
+    async function updateCount(action) {
+      retry.hidden = true;
+      for (const button of Object.values(controls)) button.disabled = true;
+      status.textContent = action === 'read' ? 'Loading shared count…' : 'Saving…';
 
-    incrementButton.addEventListener('click', () => {
-      count += 1;
-      display.textContent = String(count);
-    });
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error('Counter request failed');
+        const count = await response.json();
+        if (!Number.isInteger(count)) throw new Error('Invalid count');
+        display.textContent = String(count);
+        status.textContent = 'Synced';
+        for (const button of Object.values(controls)) button.disabled = false;
+      } catch {
+        status.textContent = 'Could not sync. Reload the count to check the latest value.';
+        retry.hidden = false;
+      }
+    }
 
-    resetButton.addEventListener('click', () => {
-      count = 0;
-      display.textContent = String(count);
-    });
+    for (const [action, button] of Object.entries(controls)) {
+      button.addEventListener('click', () => updateCount(action));
+    }
+    retry.addEventListener('click', () => updateCount('read'));
+    updateCount('read');
   </script>
 </body>
 </html>
