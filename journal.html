@@ -14,7 +14,14 @@
     h1 { font: 2.5rem Georgia, serif; margin-bottom: 1rem; }
     h2 { font-size: 1.15rem; }
     nav, .actions { display: flex; gap: .5rem; }
-    nav { margin-bottom: 1rem; }
+    nav { margin-bottom: 1rem; flex-wrap: wrap; }
+    .identity { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; font-weight: 650; }
+    .identity select { font: inherit; color: inherit; padding: .4rem; border: 1px solid #aca2c6; border-radius: .45rem; background: white; }
+    .reaction-bar, .reply-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+    .reaction-chip { display: inline-block; padding: .3rem .6rem; border-radius: 2rem; background: #f3effa; font-size: .88rem; }
+    .reply-tools { justify-content: space-between; }
+    .reply-tools button { font-size: .8rem; padding: .25rem .45rem; }
+    .feedback .comment-edit { margin: .5rem 0 0; }
     button, input, textarea { font: inherit; }
     button { cursor: pointer; border: 1px solid #aca2c6; border-radius: .55rem; background: #fff; color: inherit; padding: .55rem .85rem; }
     button[aria-pressed="true"], button[type="submit"] { background: #493478; color: white; border-color: #493478; }
@@ -84,6 +91,9 @@
       <nav aria-label="Choose a journal">
         <button type="button" data-person="BB" aria-pressed="true">BB</button>
         <button type="button" data-person="LB" aria-pressed="false">LB</button>
+        <label class="identity">Posting as
+          <select id="identity"><option value="BB">BB</option><option value="LB">LB</option></select>
+        </label>
       </nav>
       <section>
         <h2 id="form-title">New entry for BB</h2>
@@ -117,6 +127,10 @@
     const entries = document.querySelector('#entries');
     const cancel = document.querySelector('#cancel');
     const tabs = [...document.querySelectorAll('[data-person]')];
+    const identity = document.querySelector('#identity');
+    try {
+      if (localStorage.getItem('journal-author') === 'LB') identity.value = 'LB';
+    } catch {}
     const submit = form.querySelector('[type="submit"]');
     const entryDate = form.elements.namedItem('entryAt');
     let person = 'BB';
@@ -190,12 +204,20 @@
     }
 
     function addFeedback(article, entry, feedback) {
-      const author = person === 'BB' ? 'LB' : 'BB';
+      const author = identity.value;
       const panel = document.createElement('div');
       panel.className = 'feedback';
-      panel.setAttribute('aria-label', 'Feedback from ' + author);
+      panel.setAttribute('aria-label', 'Reactions and comments');
       panel.setAttribute('role', 'group');
-      const currentReaction = feedback.find(item => item.kind === 'reaction')?.value;
+      const currentReaction = feedback.find(item => item.kind === 'reaction' && item.author === author)?.value;
+      const reactionBar = document.createElement('div');
+      reactionBar.className = 'reaction-bar';
+      for (const item of feedback.filter(item => item.kind === 'reaction' && item.author !== author)) {
+        const chip = document.createElement('span');
+        chip.className = 'reaction-chip';
+        chip.textContent = item.value + ' ' + item.author;
+        reactionBar.append(chip);
+      }
       const picker = document.createElement('details');
       picker.className = 'reaction-picker';
       const reactionToggle = document.createElement('summary');
@@ -225,14 +247,15 @@
       send.textContent = 'Post comment';
       reply.append(label, send);
 
-      async function submitFeedback(action, value) {
+      async function submitFeedback(action, value, feedbackId = null) {
         if (saving) return;
         saving = true;
-        const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button, input')];
+        const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button, input, textarea')];
         for (const control of controls) control.disabled = true;
         try {
-          await callJournal({ action, person, id: entry.id, value }, endpoint + '_feedback');
-          await load(action === 'comment' ? 'Comment posted.' : 'Reaction saved.');
+          await callJournal({ action, person, id: entry.id, author, value, feedback_id: feedbackId }, endpoint + '_feedback');
+          const messages = { comment: 'Comment posted.', edit_comment: 'Comment updated.', delete_comment: 'Comment deleted.', reaction: 'Reaction updated.' };
+          await load(messages[action]);
         } catch {
           status.textContent = 'Could not confirm the update. Reload the journal to check.';
           retry.hidden = false;
@@ -259,7 +282,8 @@
         remove.addEventListener('click', () => submitFeedback('reaction', currentReaction));
         reactions.append(remove);
       }
-      panel.append(picker);
+      reactionBar.append(picker);
+      panel.append(reactionBar);
       const comments = feedback.filter(item => item.kind === 'comment');
       if (comments.length) {
         const thread = document.createElement('div');
@@ -269,10 +293,62 @@
           bubble.className = 'reply';
           const badge = document.createElement('strong');
           badge.className = 'reply-author';
-          badge.textContent = author;
+          badge.textContent = item.author;
           const comment = document.createElement('p');
           comment.textContent = item.value;
-          bubble.append(badge, comment);
+          const toolbar = document.createElement('div');
+          toolbar.className = 'reply-tools';
+          toolbar.append(badge);
+          if (item.author === author) {
+            const actions = document.createElement('div');
+            actions.className = 'actions';
+            const editComment = document.createElement('button');
+            editComment.type = 'button';
+            editComment.textContent = 'Edit';
+            const deleteComment = document.createElement('button');
+            deleteComment.type = 'button';
+            deleteComment.textContent = 'Delete';
+            deleteComment.addEventListener('click', () => {
+              if (!saving && window.confirm('Permanently delete this comment?')) {
+                submitFeedback('delete_comment', null, item.id);
+              }
+            });
+            editComment.addEventListener('click', () => {
+              if (bubble.querySelector('form')) return;
+              const editor = document.createElement('form');
+              editor.className = 'comment-edit';
+              const field = document.createElement('textarea');
+              field.setAttribute('aria-label', 'Edit comment');
+              field.required = true;
+              field.maxLength = 2000;
+              field.value = item.value;
+              const save = document.createElement('button');
+              save.type = 'submit';
+              save.textContent = 'Save comment';
+              const cancel = document.createElement('button');
+              cancel.type = 'button';
+              cancel.textContent = 'Cancel';
+              cancel.addEventListener('click', () => {
+                editor.remove();
+                comment.hidden = false;
+                editComment.focus();
+              });
+              editor.addEventListener('submit', event => {
+                event.preventDefault();
+                if (field.value.trim()) submitFeedback('edit_comment', field.value.trim(), item.id);
+              });
+              const editActions = document.createElement('div');
+              editActions.className = 'actions';
+              editActions.append(save, cancel);
+              editor.append(field, editActions);
+              comment.hidden = true;
+              bubble.append(editor);
+              field.focus();
+            });
+            actions.append(editComment, deleteComment);
+            toolbar.append(actions);
+          }
+          bubble.append(toolbar, comment);
           thread.append(bubble);
         }
         panel.append(thread);
@@ -333,7 +409,7 @@
       ++listVersion;
       retry.hidden = true;
       status.textContent = 'Deleting entry…';
-      const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button')];
+      const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button')];
       for (const control of controls) control.disabled = true;
       try {
         await callJournal({ person, id: entry.id }, endpoint + '_delete');
@@ -398,7 +474,7 @@
       ++listVersion;
       retry.hidden = true;
       status.textContent = 'Saving entry…';
-      const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button')];
+      const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button')];
       for (const control of controls) control.disabled = true;
       try {
         await callJournal({
@@ -417,6 +493,11 @@
       }
     });
 
+    identity.addEventListener('change', () => {
+      try { localStorage.setItem('journal-author', identity.value); } catch {}
+      entries.replaceChildren();
+      load();
+    });
     cancel.addEventListener('click', resetForm);
     retry.addEventListener('click', () => load());
     if (/^[a-f0-9]{64}$/.test(token)) {
