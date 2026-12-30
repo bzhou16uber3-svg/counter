@@ -30,12 +30,41 @@
     .entry-summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
     time { display: block; margin: .4rem 0; color: #594f6d; }
     .note { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 0; }
-    .feedback { margin-top: .85rem; }
-    .feedback form { margin-top: .5rem; }
-    .feedback p { margin: .45rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .celebration { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
-    .celebration span { position: absolute; top: -2rem; animation: confetti 1.25s ease-in forwards; }
-    @keyframes confetti { to { transform: translateY(105vh) rotate(300deg); } }
+    .feedback { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid #ded7ec; }
+    .feedback .actions { flex-wrap: wrap; }
+    .reply-thread { display: grid; gap: .5rem; margin: .75rem 0; }
+    .reply { padding: .7rem .85rem; background: #f3effa; border-inline-start: .25rem solid #8a71b6; border-radius: .45rem; }
+    .reply-author { display: inline-block; padding: .15rem .45rem; border-radius: .3rem; background: #e5dcf4; color: #493478; font-size: .8rem; }
+    .reply p { margin: .35rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .feedback details { margin-top: .75rem; }
+    .feedback summary { color: #493478; font-weight: 650; cursor: pointer; width: fit-content; }
+    .feedback form { margin-top: .6rem; }
+    .celebration { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none; overflow: hidden; }
+    .celebration-banner {
+      z-index: 1; width: min(85vw, 25rem); padding: 1.25rem; border-radius: 1.4rem; text-align: center;
+      color: white; background: linear-gradient(140deg, #522296, #a22168); box-shadow: 0 .7rem 3rem #40207065;
+      font-size: clamp(1.6rem, 5vw, 2.8rem); font-weight: 800;
+      animation: celebration-pop 2.6s both;
+    }
+    .celebration span {
+      position: absolute; top: 50%; left: 50%; font-size: clamp(1rem, 3vw, 2rem);
+      animation: confetti 1.8s cubic-bezier(.12,.65,.35,1) var(--delay) both;
+    }
+    @keyframes celebration-pop {
+      0% { opacity: 0; transform: scale(.5); }
+      16% { opacity: 1; transform: scale(1.08); }
+      28%, 82% { opacity: 1; transform: scale(1); }
+      100% { opacity: 0; transform: scale(.95); }
+    }
+    @keyframes confetti {
+      0% { opacity: 0; transform: scale(.4); }
+      15% { opacity: 1; }
+      75% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--spin)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .celebration { display: none; }
+    }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -129,26 +158,36 @@
       form.querySelector('input').focus();
     }
 
-    function celebrate() {
+    function celebrate(rating) {
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const layer = document.createElement('div');
       layer.className = 'celebration';
       layer.setAttribute('aria-hidden', 'true');
-      for (let index = 0; index < 24; index += 1) {
+      const banner = document.createElement('div');
+      banner.className = 'celebration-banner';
+      banner.textContent = '👻 ' + rating + '/10! 🎉';
+      layer.append(banner);
+      for (let index = 0; index < 64; index += 1) {
         const piece = document.createElement('span');
-        piece.textContent = ['👻', '✨', '🎉'][index % 3];
-        piece.style.left = (index * 83 % 100) + '%';
-        piece.style.animationDelay = (index % 7) * 75 + 'ms';
+        const angle = index * 2.39996;
+        const distance = 35 + (index % 9) * 5;
+        piece.textContent = ['👻', '✨', '🎉', '💜', '⭐'][index % 5];
+        piece.style.setProperty('--x', Math.cos(angle) * distance + 'vw');
+        piece.style.setProperty('--y', Math.sin(angle) * distance + 'vh');
+        piece.style.setProperty('--spin', (index % 2 ? 1 : -1) * (180 + index * 12) + 'deg');
+        piece.style.setProperty('--delay', (index % 3) * 220 + 'ms');
         layer.append(piece);
       }
       document.body.append(layer);
-      setTimeout(() => layer.remove(), 1800);
+      setTimeout(() => layer.remove(), 2700);
     }
 
     function addFeedback(article, entry, feedback) {
       const author = person === 'BB' ? 'LB' : 'BB';
       const panel = document.createElement('div');
       panel.className = 'feedback';
+      panel.setAttribute('aria-label', 'Feedback from ' + author);
+      panel.setAttribute('role', 'group');
       const reactions = document.createElement('div');
       reactions.className = 'actions';
       const reply = document.createElement('form');
@@ -190,16 +229,32 @@
         reactions.append(button);
       }
       panel.append(reactions);
-      for (const item of feedback.filter(item => item.kind === 'comment')) {
-        const comment = document.createElement('p');
-        comment.textContent = author + ': ' + item.value;
-        panel.append(comment);
+      const comments = feedback.filter(item => item.kind === 'comment');
+      if (comments.length) {
+        const thread = document.createElement('div');
+        thread.className = 'reply-thread';
+        for (const item of comments) {
+          const bubble = document.createElement('div');
+          bubble.className = 'reply';
+          const badge = document.createElement('strong');
+          badge.className = 'reply-author';
+          badge.textContent = author;
+          const comment = document.createElement('p');
+          comment.textContent = item.value;
+          bubble.append(badge, comment);
+          thread.append(bubble);
+        }
+        panel.append(thread);
       }
       reply.addEventListener('submit', event => {
         event.preventDefault();
         if (input.value.trim()) submitFeedback('comment', input.value.trim());
       });
-      panel.append(reply);
+      const composer = document.createElement('details');
+      const toggle = document.createElement('summary');
+      toggle.textContent = 'Reply as ' + author;
+      composer.append(toggle, reply);
+      panel.append(composer);
       article.append(panel);
     }
 
@@ -320,7 +375,7 @@
           rating: data.get('rating'), note: data.get('note'), entry_at: entryAt.toISOString(),
         });
         resetForm();
-        if (deservesCelebration) celebrate();
+        if (deservesCelebration) celebrate(data.get('rating'));
         await load(deservesCelebration ? 'Entry saved. Time to celebrate! 👻' : 'Entry saved.');
       } catch {
         status.textContent = 'Could not confirm the save. Refresh the journal before trying again.';
