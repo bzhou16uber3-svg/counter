@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Shared Journal</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #27233b; background: #f2eff8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 2rem, 40rem); margin: 2.5rem auto; }
+    h1, h2, p { margin-top: 0; }
+    h1 { font: 2.5rem Georgia, serif; margin-bottom: 1rem; }
+    h2 { font-size: 1.15rem; }
+    nav, .actions { display: flex; gap: .5rem; }
+    nav { margin-bottom: 1rem; }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; border: 1px solid #aca2c6; border-radius: .55rem; background: #fff; color: inherit; padding: .55rem .85rem; }
+    button[aria-pressed="true"], button[type="submit"] { background: #493478; color: white; border-color: #493478; }
+    button:disabled { opacity: .6; cursor: default; }
+    section, article { background: #fff; border: 1px solid #ded7ec; border-radius: .85rem; padding: 1rem; margin-bottom: .85rem; }
+    fieldset { border: 0; padding: 0; margin: 0 0 .85rem; }
+    legend { margin-bottom: .4rem; }
+    label { display: block; }
+    fieldset label { display: inline-block; margin-right: .75rem; }
+    input:not([type="radio"]), textarea { display: block; width: 100%; min-width: 0; color: inherit; border: 1px solid #aca2c6; border-radius: .45rem; padding: .5rem; margin: .35rem 0 .85rem; }
+    textarea { resize: vertical; }
+    #status { min-height: 1.4em; }
+    .entry-summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+    time { display: block; margin: .4rem 0; color: #594f6d; }
+    .note { white-space: pre-wrap; overflow-wrap: anywhere; margin: .6rem 0 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Shared Journal</h1>
+    <p id="status" role="status"></p>
+    <button id="retry" type="button" hidden>Try again</button>
+    <div id="journal" hidden>
+      <nav aria-label="Choose a journal">
+        <button type="button" data-person="BB" aria-pressed="true">BB</button>
+        <button type="button" data-person="LB" aria-pressed="false">LB</button>
+      </nav>
+      <section>
+        <h2 id="form-title">New entry for BB</h2>
+        <form>
+          <fieldset>
+            <legend>Ghost</legend>
+            <label><input type="radio" name="ghost" value="yes" required> 👻</label>
+            <label><input type="radio" name="ghost" value="no" required> No 👻</label>
+          </fieldset>
+          <label>Rating (1–10)<input name="rating" type="number" min="1" max="10" step="any" required></label>
+          <label>Date and time<input name="entryAt" type="datetime-local" required></label>
+          <label>Note (optional)<textarea name="note" rows="3"></textarea></label>
+          <div class="actions">
+            <button type="submit">Save entry</button>
+            <button id="cancel" type="button" hidden>Cancel edit</button>
+          </div>
+        </form>
+      </section>
+      <h2 id="history-title">BB’s entries</h2>
+      <div id="entries"></div>
+    </div>
+  </main>
+  <script>
+    const endpoint = 'https://fskqjywkeqjmchcnxmjb.supabase.co/rest/v1/rpc/shared_journal';
+    const apiKey = 'sb_publishable_NVTkbSrNBNiMR4Pgo_WmmQ_uTzRkV_b';
+    const token = location.hash.slice(1);
+    const form = document.querySelector('form');
+    const journal = document.querySelector('#journal');
+    const status = document.querySelector('#status');
+    const retry = document.querySelector('#retry');
+    const entries = document.querySelector('#entries');
+    const cancel = document.querySelector('#cancel');
+    const tabs = [...document.querySelectorAll('[data-person]')];
+    const submit = form.querySelector('[type="submit"]');
+    const entryDate = form.elements.namedItem('entryAt');
+    let person = 'BB';
+    let editing = null;
+    let saving = false;
+    let listVersion = 0;
+
+    function localDateTime(date) {
+      const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      return local.toISOString().slice(0, 16);
+    }
+
+    async function callJournal(request) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { apikey: apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link_token: token, request }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        const error = new Error('Journal request failed');
+        error.status = response.status;
+        throw error;
+      }
+      return response.json();
+    }
+
+    function resetForm() {
+      editing = null;
+      form.reset();
+      entryDate.value = localDateTime(new Date());
+      document.querySelector('#form-title').textContent = 'New entry for ' + person;
+      submit.textContent = 'Save entry';
+      cancel.hidden = true;
+    }
+
+    function edit(entry) {
+      editing = entry.id;
+      form.elements.namedItem('ghost').value = entry.ghost ? 'yes' : 'no';
+      form.elements.namedItem('rating').value = entry.rating;
+      form.elements.namedItem('note').value = entry.note;
+      entryDate.value = localDateTime(new Date(entry.entry_at));
+      document.querySelector('#form-title').textContent = 'Edit entry for ' + person;
+      submit.textContent = 'Save changes';
+      cancel.hidden = false;
+      form.querySelector('input').focus();
+    }
+
+    function showEntries(rows) {
+      entries.replaceChildren();
+      if (rows.length === 0) entries.textContent = 'No entries yet.';
+      for (const entry of rows) {
+        const article = document.createElement('article');
+        const summary = document.createElement('div');
+        summary.className = 'entry-summary';
+        const title = document.createElement('strong');
+        title.textContent = (entry.ghost ? '👻' : 'No 👻') + ' · ' + entry.rating + '/10';
+        const editButton = document.createElement('button');
+        editButton.type = 'button';
+        editButton.textContent = 'Edit';
+        editButton.addEventListener('click', () => edit(entry));
+        summary.append(title, editButton);
+        const time = document.createElement('time');
+        time.dateTime = entry.entry_at;
+        time.textContent = new Date(entry.entry_at).toLocaleString([], {
+          dateStyle: 'medium', timeStyle: 'short',
+        });
+        article.append(summary, time);
+        if (entry.note) {
+          const note = document.createElement('p');
+          note.className = 'note';
+          note.textContent = entry.note;
+          article.append(note);
+        }
+        entries.append(article);
+      }
+    }
+
+    async function load(message = '') {
+      const version = ++listVersion;
+      retry.hidden = true;
+      status.textContent = 'Loading entries…';
+      try {
+        const rows = await callJournal({ action: 'list', person });
+        if (version !== listVersion) return;
+        showEntries(rows);
+        journal.hidden = false;
+        status.textContent = message;
+      } catch (error) {
+        if (version !== listVersion) return;
+        status.textContent = [401, 403].includes(error.status)
+          ? 'This journal link is invalid.'
+          : message
+            ? 'Entry saved. The journal could not refresh.'
+            : 'Could not load entries.';
+        retry.hidden = [401, 403].includes(error.status);
+      }
+    }
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => {
+        if (tab.dataset.person === person) return;
+        person = tab.dataset.person;
+        for (const button of tabs) button.setAttribute('aria-pressed', String(button === tab));
+        document.querySelector('#history-title').textContent = person + '’s entries';
+        entries.replaceChildren();
+        resetForm();
+        load();
+      });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (saving) return;
+      const data = new FormData(form);
+      const entryAt = new Date(data.get('entryAt'));
+      if (!Number.isFinite(entryAt.valueOf())) {
+        status.textContent = 'Choose a valid date and time.';
+        return;
+      }
+      saving = true;
+      ++listVersion;
+      retry.hidden = true;
+      status.textContent = 'Saving entry…';
+      const controls = [...form.elements, ...tabs, ...entries.querySelectorAll('button')];
+      for (const control of controls) control.disabled = true;
+      try {
+        await callJournal({
+          action: 'save', person, id: editing, ghost: data.get('ghost') === 'yes',
+          rating: data.get('rating'), note: data.get('note'), entry_at: entryAt.toISOString(),
+        });
+        resetForm();
+        await load('Entry saved.');
+      } catch {
+        status.textContent = 'Could not confirm the save. Refresh the journal before trying again.';
+        retry.hidden = false;
+      } finally {
+        saving = false;
+        for (const control of controls) control.disabled = false;
+      }
+    });
+
+    cancel.addEventListener('click', resetForm);
+    retry.addEventListener('click', () => load());
+    if (/^[a-f0-9]{64}$/.test(token)) {
+      resetForm();
+      load();
+    } else {
+      status.textContent = 'Open the shared journal link to view entries.';
+    }
+  </script>
+</body>
+</html>
