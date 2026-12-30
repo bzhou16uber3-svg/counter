@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counter</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 1.5rem;
+      background: #e9efea;
+      color: #172e26;
+      font-family: system-ui, sans-serif;
+    }
+    main {
+      width: min(100%, 23rem);
+      padding: 2.5rem;
+      text-align: center;
+      background: #fffdf7;
+      border: 1px solid #c5d3c9;
+      border-radius: 1.5rem;
+      box-shadow: 0 1rem 3rem #172e2614;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    output {
+      display: block;
+      margin: 1rem 0 1.5rem;
+      font-size: clamp(3rem, 16vw, 6rem);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .controls { display: flex; gap: 0.75rem; }
+    button {
+      width: 100%;
+      min-height: 3.25rem;
+      border: 0;
+      border-radius: 0.75rem;
+      background: #205740;
+      color: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: #164331; }
+    #reset { background: #e9efea; color: #172e26; }
+    #reset:hover { background: #d7e3da; }
+    button:focus-visible { outline: 3px solid #205740; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Counter</h1>
+    <output id="count" aria-label="Count">0</output>
+    <div class="controls">
+      <button id="increment" type="button">+1</button>
+      <button id="reset" type="button">Reset</button>
+    </div>
+  </main>
+  <script>
+    let count = 0;
+    const display = document.querySelector('#count');
+    const incrementButton = document.querySelector('#increment');
+    const resetButton = document.querySelector('#reset');
+
+    incrementButton.addEventListener('click', () => {
+      count += 1;
+      display.textContent = String(count);
+    });
+
+    resetButton.addEventListener('click', () => {
+      count = 0;
+      display.textContent = String(count);
+    });
+  </script>
+</body>
+</html>
