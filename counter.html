@@ -57,6 +57,7 @@
     <h1>Counter</h1>
     <output id="count" aria-label="Count">0</output>
     <div class="controls">
+      <button id="decrement" type="button" aria-label="Subtract one">−1</button>
       <button id="increment" type="button">+1</button>
       <button id="reset" type="button">Reset</button>
     </div>
@@ -64,8 +65,14 @@
   <script>
     let count = 0;
     const display = document.querySelector('#count');
+    const decrementButton = document.querySelector('#decrement');
     const incrementButton = document.querySelector('#increment');
     const resetButton = document.querySelector('#reset');
+
+    decrementButton.addEventListener('click', () => {
+      count -= 1;
+      display.textContent = String(count);
+    });
 
     incrementButton.addEventListener('click', () => {
       count += 1;
