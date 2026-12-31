@@ -15,8 +15,17 @@
     h2 { font-size: 1.15rem; }
     nav, .actions { display: flex; gap: .5rem; }
     nav { margin-bottom: 1rem; flex-wrap: wrap; }
-    .identity { display: flex; align-items: center; gap: .45rem; margin-inline-start: auto; font-weight: 650; }
-    .identity select { font: inherit; color: inherit; padding: .4rem; border: 1px solid #aca2c6; border-radius: .45rem; background: white; }
+    .page-header { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+    .account { position: relative; flex: 0 0 auto; z-index: 2; }
+    .account summary { cursor: pointer; color: #493478; background: #fff; border: 1px solid #ded7ec; border-radius: 2rem; padding: .35rem .65rem; font-size: .9rem; }
+    .identity { position: absolute; inset-inline-end: 0; top: calc(100% + .35rem); min-width: 9rem; background: white; border: 1px solid #ded7ec; border-radius: .6rem; padding: .65rem; box-shadow: 0 .4rem 1.2rem #40207025; font-size: .9rem; }
+    .identity select { display: block; width: 100%; margin-top: .25rem; font: inherit; color: inherit; }
+    .activity-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
+    .activity-item { display: block; width: 100%; text-align: start; padding: .8rem 1rem; border-color: #ded7ec; border-radius: .75rem; }
+    .activity-item:hover { border-color: #8a71b6; }
+    .activity-item > span { display: block; margin-top: .35rem; overflow-wrap: anywhere; }
+    .activity-item time { font-size: .85rem; margin-bottom: 0; }
+    .entry-target:focus { outline: 2px solid #8a71b6; outline-offset: 2px; }
     .reaction-bar, .reply-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
     .reaction-chip { display: inline-block; padding: .3rem .6rem; border-radius: 2rem; background: #f3effa; font-size: .88rem; }
     .reply-tools { justify-content: space-between; }
@@ -84,17 +93,28 @@
 </head>
 <body>
   <main>
-    <h1>2 Peas, 1 Pod Journal</h1>
+    <header class="page-header">
+      <h1>2 Peas, 1 Pod Journal</h1>
+      <details id="account" class="account" hidden>
+        <summary id="account-label">You: BB</summary>
+        <label class="identity">Posting as
+          <select id="identity"><option value="BB">BB</option><option value="LB">LB</option></select>
+        </label>
+      </details>
+    </header>
     <p id="status" role="status"></p>
     <button id="retry" type="button" hidden>Try again</button>
     <div id="journal" hidden>
       <nav aria-label="Choose a journal">
         <button type="button" data-person="BB" aria-pressed="true">BB</button>
         <button type="button" data-person="LB" aria-pressed="false">LB</button>
-        <label class="identity">Posting as
-          <select id="identity"><option value="BB">BB</option><option value="LB">LB</option></select>
-        </label>
+        <button type="button" id="activity-tab" aria-pressed="false">Activity</button>
       </nav>
+      <div id="activity-panel" hidden>
+        <h2>Recent activity</h2>
+        <div id="activity-items"></div>
+      </div>
+      <div id="journal-panel">
       <section>
         <h2 id="form-title">New entry for BB</h2>
         <form>
@@ -114,6 +134,7 @@
       </section>
       <h2 id="history-title">BB’s entries</h2>
       <div id="entries"></div>
+      </div>
     </div>
   </main>
   <script>
@@ -127,13 +148,21 @@
     const entries = document.querySelector('#entries');
     const cancel = document.querySelector('#cancel');
     const tabs = [...document.querySelectorAll('[data-person]')];
+    const activityTab = document.querySelector('#activity-tab');
+    const activityPanel = document.querySelector('#activity-panel');
+    const activityItems = document.querySelector('#activity-items');
+    const journalPanel = document.querySelector('#journal-panel');
+    const account = document.querySelector('#account');
+    const accountLabel = document.querySelector('#account-label');
     const identity = document.querySelector('#identity');
     try {
       if (localStorage.getItem('journal-author') === 'LB') identity.value = 'LB';
     } catch {}
+    accountLabel.textContent = 'You: ' + identity.value;
     const submit = form.querySelector('[type="submit"]');
     const entryDate = form.elements.namedItem('entryAt');
     let person = 'BB';
+    let showingActivity = false;
     let editing = null;
     let saving = false;
     let listVersion = 0;
@@ -250,7 +279,7 @@
       async function submitFeedback(action, value, feedbackId = null) {
         if (saving) return;
         saving = true;
-        const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button, input, textarea')];
+        const controls = [...form.elements, ...tabs, activityTab, identity, ...entries.querySelectorAll('button, input, textarea')];
         for (const control of controls) control.disabled = true;
         try {
           await callJournal({ action, person, id: entry.id, author, value, feedback_id: feedbackId }, endpoint + '_feedback');
@@ -370,6 +399,9 @@
       if (rows.length === 0) entries.textContent = 'No entries yet.';
       for (const entry of rows) {
         const article = document.createElement('article');
+        article.id = 'entry-' + entry.id;
+        article.className = 'entry-target';
+        article.tabIndex = -1;
         const summary = document.createElement('div');
         summary.className = 'entry-summary';
         const title = document.createElement('strong');
@@ -409,7 +441,7 @@
       ++listVersion;
       retry.hidden = true;
       status.textContent = 'Deleting entry…';
-      const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button')];
+      const controls = [...form.elements, ...tabs, activityTab, identity, ...entries.querySelectorAll('button')];
       for (const control of controls) control.disabled = true;
       try {
         await callJournal({ person, id: entry.id }, endpoint + '_delete');
@@ -424,7 +456,7 @@
       }
     }
 
-    async function load(message = '') {
+    async function load(message = '', entryId = null) {
       const version = ++listVersion;
       retry.hidden = true;
       status.textContent = 'Loading entries…';
@@ -436,7 +468,13 @@
         if (version !== listVersion) return;
         showEntries(rows, feedback);
         journal.hidden = false;
+        account.hidden = false;
         status.textContent = message;
+        if (entryId) {
+          const entry = document.getElementById('entry-' + entryId);
+          if (entry) entry.focus();
+          else status.textContent = 'That entry is no longer available.';
+        }
       } catch (error) {
         if (version !== listVersion) return;
         status.textContent = [401, 403].includes(error.status)
@@ -448,17 +486,87 @@
       }
     }
 
-    for (const tab of tabs) {
-      tab.addEventListener('click', () => {
-        if (tab.dataset.person === person) return;
-        person = tab.dataset.person;
-        for (const button of tabs) button.setAttribute('aria-pressed', String(button === tab));
-        document.querySelector('#history-title').textContent = person + '’s entries';
-        entries.replaceChildren();
-        resetForm();
-        load();
-      });
+    function selectJournal(nextPerson, entryId = null) {
+      if (saving || (!showingActivity && nextPerson === person && !entryId)) return;
+      const changedJournal = person !== nextPerson;
+      person = nextPerson;
+      showingActivity = false;
+      activityPanel.hidden = true;
+      journalPanel.hidden = false;
+      activityTab.setAttribute('aria-pressed', 'false');
+      for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.person === person));
+      document.querySelector('#history-title').textContent = person + '’s entries';
+      entries.replaceChildren();
+      if (changedJournal) resetForm();
+      load('', entryId);
     }
+
+    function renderActivity(items) {
+      activityItems.replaceChildren();
+      if (!items.length) {
+        activityItems.textContent = 'No activity yet.';
+        return;
+      }
+      const list = document.createElement('ol');
+      list.className = 'activity-list';
+      for (const item of items) {
+        const row = document.createElement('li');
+        const link = document.createElement('button');
+        link.className = 'activity-item';
+        link.type = 'button';
+        const title = document.createElement('strong');
+        title.textContent = item.kind === 'comment'
+          ? item.author + ' commented on ' + item.person + '’s entry'
+          : item.person + ' added an entry · ' + (item.ghost ? '👻' : 'No 👻') + ' · ' + item.rating + '/10';
+        link.append(title);
+        if (item.preview) {
+          const preview = document.createElement('span');
+          preview.textContent = item.preview;
+          link.append(preview);
+        }
+        const time = document.createElement('time');
+        time.dateTime = item.occurred_at;
+        time.textContent = new Date(item.occurred_at).toLocaleString([], {
+          dateStyle: 'medium', timeStyle: 'short',
+        });
+        link.append(time);
+        link.addEventListener('click', () => selectJournal(item.person, item.entry_id));
+        row.append(link);
+        list.append(row);
+      }
+      activityItems.append(list);
+    }
+
+    async function loadActivity() {
+      const version = ++listVersion;
+      retry.hidden = true;
+      status.textContent = 'Loading activity…';
+      try {
+        const items = await callJournal({}, endpoint + '_activity');
+        if (version !== listVersion) return;
+        renderActivity(items);
+        status.textContent = '';
+      } catch (error) {
+        if (version !== listVersion) return;
+        const denied = [401, 403].includes(error.status);
+        status.textContent = denied ? 'This journal link is invalid.' : 'Could not load activity.';
+        retry.hidden = denied;
+      }
+    }
+
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => selectJournal(tab.dataset.person));
+    }
+    activityTab.addEventListener('click', () => {
+      if (saving || showingActivity) return;
+      showingActivity = true;
+      for (const tab of tabs) tab.setAttribute('aria-pressed', 'false');
+      activityTab.setAttribute('aria-pressed', 'true');
+      journalPanel.hidden = true;
+      activityPanel.hidden = false;
+      activityItems.replaceChildren();
+      loadActivity();
+    });
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -474,7 +582,7 @@
       ++listVersion;
       retry.hidden = true;
       status.textContent = 'Saving entry…';
-      const controls = [...form.elements, ...tabs, identity, ...entries.querySelectorAll('button')];
+      const controls = [...form.elements, ...tabs, activityTab, identity, ...entries.querySelectorAll('button')];
       for (const control of controls) control.disabled = true;
       try {
         await callJournal({
@@ -495,11 +603,16 @@
 
     identity.addEventListener('change', () => {
       try { localStorage.setItem('journal-author', identity.value); } catch {}
-      entries.replaceChildren();
-      load();
+      accountLabel.textContent = 'You: ' + identity.value;
+      account.open = false;
+      accountLabel.focus();
+      if (!showingActivity) {
+        entries.replaceChildren();
+        load();
+      }
     });
     cancel.addEventListener('click', resetForm);
-    retry.addEventListener('click', () => load());
+    retry.addEventListener('click', () => showingActivity ? loadActivity() : load());
     if (/^[a-f0-9]{64}$/.test(token)) {
       resetForm();
       load();
